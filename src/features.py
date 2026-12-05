@@ -39,18 +39,56 @@ class FeatureEngineer(BaseEstimator, TransformerMixin):
         return X
 
 
+class TitleAgeImputer(BaseEstimator, TransformerMixin):
+    """Fill missing Age with the median Age of the passenger's Title.
+
+    Medians are learned in fit(), so fit this on training data only.
+    Requires the Title column created by FeatureEngineer.
+    """
+
+    def fit(self, X: pd.DataFrame, y=None):
+        self.global_median_ = X["Age"].median()
+        self.title_medians_ = X.groupby("Title")["Age"].median().to_dict()
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        X = X.copy()
+        fill = X["Title"].map(self.title_medians_).fillna(self.global_median_)
+        X["Age"] = X["Age"].fillna(fill)
+        return X
+
+
+
+class DerivedFeatures(BaseEstimator, TransformerMixin):
+    """Add IsChild and SexPclass. Must run after Age has been imputed."""
+
+    child_max_age = 12
+
+    def fit(self, X: pd.DataFrame, y=None):
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        X = X.copy()
+        X["IsChild"] = (X["Age"] <= self.child_max_age).astype(int)
+        X["SexPclass"] = X["Sex"] + "_" + X["Pclass"].astype(str)
+        return X
+
+
+
 def build_feature_pipeline() -> Pipeline:
     """Feature engineering followed by preprocessing. Unfitted."""
     column_transformer = ColumnTransformer(
         transformers=[
             ("num", make_numeric_pipe(), ["Age", "SibSp", "Parch", "Pclass", "FamilySize"]),
             ("fare", make_fare_pipe(), ["Fare"]),
-            ("bin", "passthrough", ["IsAlone", "HasCabin"]),
-            ("cat", make_categorical_pipe(), ["Sex", "Embarked", "Title", "FamilyGroup"]),
+            ("bin", "passthrough", ["IsAlone", "HasCabin", "IsChild"]),
+            ("cat", make_categorical_pipe(), ["Sex", "Embarked", "Title", "FamilyGroup", "SexPclass"]),
         ],
         remainder="drop",
     ).set_output(transform="pandas")
     return Pipeline([
         ("features", FeatureEngineer()),
+        ("age_imputer", TitleAgeImputer()),
+        ("derived", DerivedFeatures()),
         ("preprocess", column_transformer),
     ])
