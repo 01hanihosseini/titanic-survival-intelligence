@@ -32,7 +32,7 @@ def get_models() -> dict[str, BaseEstimator]:
         ),
         "SVM": SVC(probability=True, random_state=RANDOM_STATE),
         "XGBoost": XGBClassifier(
-            n_estimator = 300, learning_rate=0.05, max_depth=3, 
+            n_estimators = 300, learning_rate=0.05, max_depth=3, 
             eval_metric = "logloss", random_state=RANDOM_STATE, 
         ),
     }
