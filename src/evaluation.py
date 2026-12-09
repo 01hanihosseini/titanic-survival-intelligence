@@ -49,18 +49,32 @@ def evaluate_models(pipes: dict, X, y, threshold: float = 0.5) -> pd.DataFrame:
 def bootstrap_ci(y, proba, metric: str = "roc_auc", threshold: float = 0.5,
                  n_boot: int = 1000, alpha: float = 0.05) -> tuple:
     """Percentile bootstrap confidence interval of one metric."""
+    metric_fns = {
+        "roc_auc": lambda yt, pr: roc_auc_score(yt, pr),
+        "accuracy": lambda yt, pr: accuracy_score(yt, (pr >= threshold).astype(int)),
+        "f1": lambda yt, pr: f1_score(yt, (pr >= threshold).astype(int), zero_division=0),
+    }
+    if metric not in metric_fns:
+        raise ValueError(f"Unsupported metric: {metric}")
+
     rng = np.random.default_rng(RANDOM_STATE)
     y = np.asarray(y)
     proba = np.asarray(proba)
+
     scores = []
     for _ in range(n_boot):
         idx = rng.integers(0, len(y), len(y))
         if len(np.unique(y[idx])) < 2:
             continue
-        pred = (proba[idx] >= threshold).astype(int)
-        scores.append(compute_metrics(y[idx], pred, proba[idx])[metric])
-    return tuple(np.percentile(scores, [100 * alpha / 2, 100 * (1 - alpha / 2)]))
+        scores.append(metric_fns[metric](y[idx], proba[idx]))
 
+    scores = np.asarray(scores, dtype=float)
+    if scores.size == 0:
+        raise ValueError("No valid bootstrap samples.")
+    low, high = np.quantile(scores, [alpha / 2, 1 - alpha / 2])
+    return float(low), float(high)
+
+    
 
 def plot_confusion(pipe: Pipeline, X, y, threshold: float = 0.5, title: str = ""):
     proba = pipe.predict_proba(X)[:, 1]
